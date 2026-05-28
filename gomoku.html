@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>五子棋</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #f0d9b5; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: sans-serif; flex-direction: column; }
+h1 { margin-bottom: 10px; color: #5a3e1b; }
+#status { font-size: 18px; margin-bottom: 10px; color: #333; height: 28px; }
+.board { border-collapse: collapse; background: #dcb35c; }
+.board td { width: 32px; height: 32px; text-align: center; vertical-align: middle; position: relative; cursor: pointer; }
+.board td::before { content: ''; position: absolute; background: #5a3e1b; }
+.board td.col::before { width: 1px; height: 100%; left: 50%; top: 0; }
+.board td.row::before { width: 100%; height: 1px; top: 50%; left: 0; }
+.stone { width: 26px; height: 26px; border-radius: 50%; position: relative; z-index: 1; margin: auto; }
+.stone.black { background: radial-gradient(circle at 35% 35%, #555, #000); box-shadow: 2px 2px 4px rgba(0,0,0,.4); }
+.stone.white { background: radial-gradient(circle at 35% 35%, #fff, #ccc); box-shadow: 2px 2px 4px rgba(0,0,0,.3); }
+.stone.last { outline: 3px solid #f44; outline-offset: -1px; border-radius: 50%; }
+#controls { margin-top: 12px; }
+button { padding: 8px 24px; font-size: 16px; border: none; border-radius: 4px; background: #5a3e1b; color: #fff; cursor: pointer; }
+button:hover { background: #7a5e3b; }
+</style>
+</head>
+<body>
+<h1>五子棋</h1>
+<div id="status">黑棋回合</div>
+<table class="board" id="board"></table>
+<div id="controls"><button onclick="newGame()">新遊戲</button></div>
+<script>
+const SIZE = 15;
+let board, turn, gameOver, lastMove;
+
+function newGame() {
+  board = Array.from({length: SIZE}, () => Array(SIZE).fill(0));
+  turn = 1;
+  gameOver = false;
+  lastMove = null;
+  document.getElementById('status').textContent = '黑棋回合';
+  render();
+}
+
+function render() {
+  const t = document.getElementById('board');
+  t.innerHTML = '';
+  for (let r = 0; r < SIZE; r++) {
+    const tr = t.insertRow();
+    for (let c = 0; c < SIZE; c++) {
+      const td = tr.insertCell();
+      td.className = 'col row';
+      if (r === 0) td.className = 'col';
+      if (c === 0) td.className = 'row';
+      const v = board[r][c];
+      if (v) {
+        const d = document.createElement('div');
+        d.className = 'stone' + (v === 1 ? ' black' : ' white');
+        if (lastMove && lastMove[0] === r && lastMove[1] === c) d.className += ' last';
+        td.appendChild(d);
+      }
+      td.onclick = () => move(r, c);
+    }
+  }
+}
+
+function move(r, c) {
+  if (gameOver || board[r][c]) return;
+  board[r][c] = turn;
+  lastMove = [r, c];
+  if (checkWin(r, c, turn)) {
+    gameOver = true;
+    document.getElementById('status').textContent = (turn === 1 ? '黑棋' : '白棋') + '獲勝！';
+    render();
+    return;
+  }
+  if (board.every(row => row.every(v => v))) {
+    gameOver = true;
+    document.getElementById('status').textContent = '平局！';
+    render();
+    return;
+  }
+  turn = 3 - turn;
+  document.getElementById('status').textContent = turn === 1 ? '黑棋回合' : '白棋思考中...';
+  render();
+  if (turn === 2) setTimeout(aiMove, 100);
+}
+
+function checkWin(r, c, p) {
+  const dirs = [[1,0],[0,1],[1,1],[1,-1]];
+  for (const [dr, dc] of dirs) {
+    let cnt = 1;
+    for (let d = -1; d <= 1; d += 2) {
+      let nr = r + dr * d, nc = c + dc * d;
+      while (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr][nc] === p) {
+        cnt++;
+        nr += dr * d;
+        nc += dc * d;
+      }
+    }
+    if (cnt >= 5) return true;
+  }
+  return false;
+}
+
+function evaluateLine(r, c, p) {
+  let score = 0;
+  const dirs = [[1,0],[0,1],[1,1],[1,-1]];
+  for (const [dr, dc] of dirs) {
+    let cnt = 1, open = 0;
+    for (let d = -1; d <= 1; d += 2) {
+      let nr = r + dr * d, nc = c + dc * d;
+      while (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr][nc] === p) {
+        cnt++;
+        nr += dr * d;
+        nc += dc * d;
+      }
+      if (nr >= 0 && nr < SIZE && nc >= 0 && nc < SIZE && board[nr][nc] === 0) open++;
+    }
+    if (cnt >= 5) score += 100000;
+    else if (cnt === 4) score += open === 2 ? 5000 : open === 1 ? 1000 : 0;
+    else if (cnt === 3) score += open === 2 ? 500 : open === 1 ? 100 : 0;
+    else if (cnt === 2) score += open === 2 ? 50 : open === 1 ? 10 : 0;
+    else if (cnt === 1) score += open === 2 ? 5 : 1;
+  }
+  return score;
+}
+
+function aiMove() {
+  let best = -1, br = -1, bc = -1;
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      if (board[r][c]) continue;
+      const attack = evaluateLine(r, c, 2);
+      const defend = evaluateLine(r, c, 1);
+      const score = attack * 1.1 + defend;
+      if (score > best) { best = score; br = r; bc = c; }
+    }
+  }
+  if (br >= 0) move(br, bc);
+}
+
+newGame();
+</script>
+</body>
+</html>
